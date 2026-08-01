@@ -1,0 +1,50 @@
+name: examsphere-production
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --binlog-expire-logs-seconds=604800
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?required}
+      MYSQL_USER: ${MYSQL_USER:?required}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    volumes: [mysql_data:/var/lib/mysql]
+    healthcheck: {test: ["CMD-SHELL","mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD"], interval: 10s, timeout: 5s, retries: 20}
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?required}
+    volumes: [redis_data:/data]
+    healthcheck: {test: ["CMD-SHELL","redis-cli -a $$REDIS_PASSWORD ping | grep PONG"], interval: 10s, timeout: 5s, retries: 10}
+    restart: unless-stopped
+  api:
+    build: {context: ./services/api, dockerfile: Dockerfile.prod}
+    env_file: [.env.production]
+    environment:
+      MCQ_DATABASE_URL: mysql+aiomysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?charset=utf8mb4
+      MCQ_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      MCQ_RUN_EMBEDDED_WORKER: "false"
+    volumes: [media_data:/app/storage/media]
+    depends_on: {mysql: {condition: service_healthy}, redis: {condition: service_healthy}}
+    restart: unless-stopped
+  worker:
+    build: {context: ./services/api, dockerfile: Dockerfile.prod}
+    command: python -m app.worker
+    env_file: [.env.production]
+    environment:
+      MCQ_DATABASE_URL: mysql+aiomysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?charset=utf8mb4
+      MCQ_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    depends_on: {mysql: {condition: service_healthy}, redis: {condition: service_healthy}}
+    restart: unless-stopped
+  admin:
+    build: {context: ., dockerfile: apps/admin/Dockerfile.prod}
+    restart: unless-stopped
+  student:
+    build: {context: ., dockerfile: apps/student/Dockerfile.prod}
+    restart: unless-stopped
+  nginx:
+    build: {context: ., dockerfile: nginx/Dockerfile}
+    ports: ["8080:8080"]
+    depends_on: [api,admin,student]
+    restart: unless-stopped
+volumes: {mysql_data: {}, redis_data: {}, media_data: {}}

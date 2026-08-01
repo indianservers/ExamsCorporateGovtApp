@@ -21,6 +21,12 @@ async def student_tokens(client):
     return response.json()["data"]
 
 @pytest.fixture
+async def second_student_tokens(client):
+    response = await client.post("/api/v1/auth/login", json={"identifier": "student2@example.com", "password": "Student2@123", "portal": "student"})
+    assert response.status_code == 200
+    return response.json()["data"]
+
+@pytest.fixture
 async def setter_tokens(client):
     response = await client.post("/api/v1/auth/login", json={"identifier": "questionsetter", "password": "Setter@12345", "portal": "admin"})
     assert response.status_code == 200

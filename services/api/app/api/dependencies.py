@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.session import get_db
@@ -9,7 +9,7 @@ from app.security.tokens import decode_token
 
 bearer = HTTPBearer(auto_error=False)
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db)) -> User:
+async def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db)) -> User:
     unauthorized = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required", headers={"WWW-Authenticate": "Bearer"})
     if not credentials:
         raise unauthorized
@@ -20,6 +20,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials | None = De
     user = await UserRepository(db).by_public_id(payload.sub)
     if not user or user.status != UserStatus.ACTIVE:
         raise unauthorized
+    request.state.user_id = user.public_id
     return user
 
 def require_roles(*allowed_roles: str) -> Callable:

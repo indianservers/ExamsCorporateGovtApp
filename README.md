@@ -1,16 +1,18 @@
-# ExamSphere — MCQ Examination Platform
+# ExamSphere — Production MCQ Examination Platform
 
-Phases 1–3 provide a production-oriented, mobile-first examination foundation: identity and candidate management, rotating sessions and RBAC, plus a secure Question Bank with authoring, review, approval, import, media, audit, and immutable version history. Exam scheduling, delivery, evaluation, monitoring, and reporting are intentionally outside Phase 3.
+ExamSphere is a production-oriented, mobile-first examination platform. The repository currently delivers identity and student administration, secure Question Bank workflows, immutable exam delivery, the server-authoritative Student Examination Attempt Engine, and Phase 6 evaluation and result operations.
+
+Official scoring is performed exclusively by the backend from immutable question, answer-key, marks, negative-marking, and scoring-rule snapshots. Evaluation versions are auditable and earlier versions are never overwritten.
 
 ## Applications
 
 | Service | Local URL | Purpose |
 | --- | --- | --- |
-| Admin | http://localhost:5173 | Administration and Question Bank |
-| Student | http://localhost:5174 | Candidate portal |
+| Admin | http://localhost:5173 | Administration, evaluation, publication, exports, incidents, and live monitoring |
+| Student | http://localhost:5174 | Assigned exams, secure attempts, receipts, and published results |
 | API | http://localhost:8000/api/v1 | Versioned REST API |
 | API docs | http://localhost:8000/api/v1/docs | OpenAPI documentation |
-| MySQL | localhost:3306 | MySQL 8 data store |
+| MySQL | localhost:3306 | MySQL 8 persistence |
 
 ## Quick start
 
@@ -21,7 +23,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Compose waits for MySQL, applies every Alembic migration, runs the idempotent development seed, and starts the API. Revisions `0002_identity` and `0003_question_bank` upgrade older Phase 1/2 databases in place.
+Compose waits for MySQL, applies all Alembic migrations, runs the idempotent development seed, and starts the API. The API includes a background expiry worker; overdue active attempts are auto-submitted even when the student browser is closed.
 
 ```bash
 docker compose down
@@ -31,7 +33,7 @@ Database records remain in `mysql_data`; uploaded Question Bank images remain in
 
 ## Development users
 
-Local development only—replace or remove these credentials in other environments.
+These credentials are for local development only.
 
 | Portal | Username / email | Password | Role |
 | --- | --- | --- | --- |
@@ -40,45 +42,110 @@ Local development only—replace or remove these credentials in other environmen
 | Admin | `questionsetter` / `setter@example.com` | `Setter@12345` | Question Setter |
 | Admin | `questionreviewer` / `reviewer@example.com` | `Reviewer@123` | Question Reviewer |
 | Student | `student001` / `student@example.com` | `Student@123` | Student |
+| Student | `student002` / `student2@example.com` | `Student2@123` | Student |
 
-The seed also creates all seven roles, two subjects, and four sample topics:
+The seed creates a published demonstration exam, three approved question versions, one section, and assignments for both students.
 
 ```bash
 docker compose exec api python -m app.database.seed
 ```
 
-## Phase 3 Question Bank
+## Phase 5 Attempt Engine
 
-- Single-correct, multiple-correct, and True/False questions with strict server-side answer and scoring validation.
-- Metadata for subject, topic, subtopic, difficulty, marks, negative marks, partial marking, explanation, tags, source, internal notes, language, and images.
-- Draft → review → approved/rejected/changes-requested workflow with creator self-review prevention.
-- Approved edits return to draft and produce a new immutable version snapshot; all review decisions and material actions are audited.
-- Access-aware filtering, pagination, bulk submit/archive, duplication, metadata export, and administrator answer previews.
-- Staged CSV/XLSX imports with row-level validation, downloadable templates, and transactional draft creation.
-- PNG/JPEG/WebP image uploads with byte limits, decoded-content checks, dimension limits, UUID storage names, hash deduplication, and traversal-safe paths.
-- The explicit student serializer returns only displayable question and option fields. It excludes correctness, explanations, internal notes, review data, marks, and negative marks.
+- Validates authentication, active student state, assignment ownership, revocation, publication state, server window, identity confirmation, declarations, maximum attempts, conflicting attempts, and device restrictions.
+- Uses row locking and unique constraints to prevent duplicate attempts.
+- Stores the exact question-version sequence and exact option sequence once at attempt start. Refreshing never reallocates or reshuffles.
+- Calculates remaining time exclusively from `server_end_at` and current server time.
+- Includes extra-time accommodations when establishing the immutable deadline.
+- Auto-submits through request-time checks and a recurring backend expiry worker.
+- Returns only attempt-safe question snapshots and stored option order. Correct flags, answer keys, explanations, internal notes, review history, and hidden scoring data are excluded.
+- Autosaves with idempotency keys and optimistic `save_version` checks.
+- Validates attempt ownership, question ownership, and every submitted option identifier.
+- Rejects answer changes after submission or expiration.
+- Supports controlled IndexedDB retry for temporary network failures while preserving the server as the only authority.
+- Restores question order, options, saved answers, review flags, palette state, current question, and timer after refresh.
+- Enforces previous-navigation, section-locking, clear-answer, review-marking, one-question-per-page, and single-device policies.
+- Records focus, full-screen, network, answer-save, invalid-request, start, and submission events.
+- Produces stable manual and automatic submission receipts.
+- Provides authorized Admin live monitoring with progress, remaining time, last activity, approximate connection state, warning counts, and audited device overrides.
 
-Primary Phase 3 endpoints:
+Browser focus and full-screen events are warning signals only. The platform does not claim that browser events provide perfect anti-cheating detection.
 
-- `/api/v1/question-bank/meta`
-- `/api/v1/questions`
-- `/api/v1/questions/{public_id}/submit`
-- `/api/v1/questions/{public_id}/review`
-- `/api/v1/question-reviews/queue`
-- `/api/v1/question-imports`
-- `/api/v1/media/images`
-- `/api/v1/student/questions/{public_id}/preview`
+Primary Phase 5 endpoints:
 
-The student preview endpoint is a serializer security boundary and only returns approved content. It is not an exam engine or a substitute for future exam assignment authorization.
+- `GET /api/v1/student/exams`
+- `GET /api/v1/student/exams/{assignment_public_id}/preflight`
+- `POST /api/v1/student/exams/{assignment_public_id}/start`
+- `GET /api/v1/student/attempts/{attempt_public_id}`
+- `POST /api/v1/student/attempts/{attempt_public_id}/navigate`
+- `PUT /api/v1/student/attempts/{attempt_public_id}/questions/{question_public_id}/answer`
+- `POST /api/v1/student/attempts/{attempt_public_id}/events`
+- `POST /api/v1/student/attempts/{attempt_public_id}/submit`
+- `GET /api/v1/student/attempts/{attempt_public_id}/receipt`
+- `GET /api/v1/admin/live-attempts`
+- `POST /api/v1/admin/attempts/{attempt_public_id}/device-override`
+- `POST /api/v1/admin/attempts/process-expired`
+
+## Phase 6 Evaluation and Results
+
+- Evaluates manual, automatic, and Admin-finalized submissions on the backend.
+- Supports single-answer, true/false, exact-match multiple-answer, configurable partial scoring, negative marking, and pass thresholds.
+- Preserves question-level response/key snapshots, awarded marks, scoring reasons, evaluation versions, and checksums.
+- Provides Admin dashboards, candidate detail, ranking, publication/withholding, CSV/XLSX exports, and authorized re-evaluation.
+- Provides students only published fields permitted by exam-version visibility settings.
+- Enhances monitoring with section/progress status, incidents, notes, flags, announcements, and Admin review requests.
+
+Primary endpoints include:
+
+- `GET /api/v1/admin/results/exams`
+- `GET /api/v1/admin/results/exams/{exam_version_public_id}`
+- `GET /api/v1/admin/results/exams/{exam_version_public_id}/candidates`
+- `POST /api/v1/admin/results/exams/{exam_version_public_id}/publish`
+- `GET /api/v1/admin/results/exams/{exam_version_public_id}/export`
+- `POST /api/v1/admin/results/attempts/{attempt_public_id}/re-evaluate`
+- `GET /api/v1/student/results`
+- `GET /api/v1/student/results/{evaluation_public_id}`
+- `POST /api/v1/admin/attempts/{attempt_public_id}/incidents`
+
+## Delivery data model
+
+The repository baseline did not contain the assumed Phase 4 implementation, so migrations add the minimum immutable delivery contracts required by Phase 5:
+
+- `exam_versions`
+- `exam_sections`
+- `exam_version_questions`
+- `exam_assignments`
+
+Phase 5 adds:
+
+- `exam_attempts`
+- `attempt_questions`
+- `attempt_question_options`
+- `attempt_answers`
+- `attempt_events`
+- `attempt_idempotency_keys`
+
+Phase 6 adds:
+
+- `attempt_evaluations`
+- `attempt_question_scores`
+- `result_publications`
+- `result_ranks`
+- `result_export_jobs`
+- `exam_incidents`
+
+Exam authoring and scheduling management screens are not recreated as part of Phase 5. The attempt engine consumes fixed published versions and assignments through these contracts.
 
 ## Security model
 
-- Argon2 passwords; 15-minute access tokens and rotating, hashed refresh tokens by default.
-- Administrative permissions are enforced by backend role dependencies and record-level ownership/status checks.
-- Generated/reset passwords force replacement before protected business APIs are usable.
-- Failed authentication, session lifecycle, password operations, imports, media, question edits, workflow transitions, and bulk actions are audited.
-- Secrets, token lifetimes, CORS origins, database settings, upload limits, and storage paths are environment-driven through `MCQ_` variables.
-- API records expose UUID `public_id` values while internal numeric keys support efficient joins.
+- Argon2 passwords and rotating, hashed refresh tokens.
+- Backend role, ownership, assignment, status, and attempt-session enforcement.
+- Separate hashed attempt-session tokens bound to generated device identifiers.
+- Server-only timer, allocation, validity, and submission decisions.
+- Rate limits for answer saves and attempt events, including suspicious invalid requests.
+- UUID public identifiers at API boundaries and internal numeric keys for joins.
+- Consistent request IDs and audit records for sensitive administrative operations.
+- Environment-driven secrets, token lifetimes, CORS, database configuration, upload limits, and expiry-worker frequency.
 
 API responses use a consistent envelope:
 
@@ -92,7 +159,7 @@ API responses use a consistent envelope:
 }
 ```
 
-## Development commands
+## Development and validation
 
 From the repository root:
 
@@ -102,7 +169,7 @@ npm run typecheck
 npm run build
 ```
 
-Backend checks:
+Backend:
 
 ```bash
 docker compose exec api pytest -q
@@ -110,26 +177,33 @@ docker compose exec api alembic current
 docker compose exec api alembic upgrade head
 ```
 
-For backend-only development, use Python 3.12+, install `services/api` with its test extra, set `MCQ_DATABASE_URL`, and run Uvicorn. The service dependencies include Pillow, Bleach, and openpyxl for secure media, rich-text sanitization, and XLSX handling.
-
-## Repository structure
+Migration sequence:
 
 ```text
-mcq-exam-platform/
-├── apps/
-│   ├── admin/                  # React/Vite administration portal
-│   └── student/                # React/Vite candidate portal
-├── services/
-│   └── api/                    # FastAPI, Alembic, persistence, tests
-├── packages/
-│   ├── shared-types/
-│   ├── shared-ui/
-│   └── shared-config/
-├── infrastructure/nginx/
-├── docker-compose.yml
-└── .env.example
+0001_initial
+→ 0002_identity
+→ 0003_question_bank
+→ 0004_exam_delivery
+→ 0005_attempt_engine
+→ 0006_evaluation_results
 ```
 
 ## Phase boundary
 
-Phase 3 does not implement exam creation, scheduling, assignment, live attempts, proctoring, answer submission, scoring, result publication, or analytics. Question Bank approval is content readiness only.
+Phase 6 includes exact-match and partial multiple-answer scoring, negative marking, automatic evaluation, immutable re-evaluation versions, pass/fail calculation, section and subject analysis, ranking, controlled publication and withholding, student visibility rules, CSV/XLSX exports, enhanced monitoring, and incident management.
+
+Phase 7 completes the repository-level production architecture. Infrastructure-specific domains, TLS certificates, secret-manager values, off-site backup destinations, and protected deployment credentials must be supplied by the operator.
+
+## Production operations
+
+Phase 7 adds advanced reports, dynamic dashboards, structured request logs, secure HTTP headers, liveness/readiness/metrics endpoints, a Redis-coordinated worker, production multi-stage containers, Nginx routing, protected CI/CD, backup/restore scripts, and a basic load test.
+
+Operational documentation:
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Backup and disaster recovery](docs/BACKUP.md)
+- [Security assumptions](docs/SECURITY.md)
+- [Operations and troubleshooting](docs/OPERATIONS.md)
+- [State diagrams](docs/STATE_DIAGRAMS.md)
+- [Known limitations](docs/KNOWN_LIMITATIONS.md)

@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     media_max_bytes: int = 5_242_880
     media_max_dimension: int = 5000
     media_allowed_types: list[str] = ["image/jpeg", "image/png", "image/webp"]
+    attempt_expiry_scan_seconds: int = 15
+    redis_url: str = "redis://localhost:6379/0"
+    force_https: bool = False
+    max_request_bytes: int = 10_485_760
+    sentry_dsn: str | None = None
+    log_level: str = "INFO"
+    service_name: str = "mcq-api"
+    run_embedded_worker: bool = True
     database_url: str = "mysql+aiomysql://mcq_user:mcq_password@localhost:3306/mcq_exam?charset=utf8mb4"
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:5174"]
 

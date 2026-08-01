@@ -1,3 +1,6 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,9 +10,34 @@ from pathlib import Path
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.middleware.request_id import RequestIdMiddleware
+from app.middleware.security import ProductionSecurityMiddleware
+from app.database.session import SessionLocal
+from app.services.attempts import process_overdue
 
-app = FastAPI(title=settings.app_name, version="1.0.0", debug=settings.debug, docs_url=f"{settings.api_v1_prefix}/docs")
+async def expiry_worker():
+    while True:
+        try:
+            async with SessionLocal() as db:await process_overdue(db)
+        except Exception:
+            pass
+        await asyncio.sleep(max(5,settings.attempt_expiry_scan_seconds))
+
+@asynccontextmanager
+async def lifespan(_app:FastAPI):
+    if settings.environment=="production" and settings.secret_key=="development-secret-key-change-me-123456":raise RuntimeError("MCQ_SECRET_KEY must be replaced in production")
+    task=asyncio.create_task(expiry_worker()) if settings.run_embedded_worker else None
+    yield
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):await task
+
+app = FastAPI(title=settings.app_name, version="1.0.0", debug=settings.debug, docs_url=f"{settings.api_v1_prefix}/docs",lifespan=lifespan)
+logging.basicConfig(level=getattr(logging,settings.log_level.upper(),"INFO"),format="%(message)s")
+if settings.sentry_dsn:
+    import sentry_sdk
+    sentry_sdk.init(dsn=settings.sentry_dsn,environment=settings.environment,send_default_pii=False,traces_sample_rate=0.05)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(ProductionSecurityMiddleware)
 app.add_middleware(RequestIdMiddleware)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 Path(settings.media_storage_path).mkdir(parents=True, exist_ok=True)

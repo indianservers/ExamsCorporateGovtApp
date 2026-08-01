@@ -58,6 +58,46 @@ class ImportStatus(StrEnum):
     IMPORTED = "imported"
     FAILED = "failed"
 
+class ExamVersionStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    ACTIVE = "active"
+    CLOSED = "closed"
+    CANCELLED = "cancelled"
+
+class AttemptStatus(StrEnum):
+    NOT_STARTED = "not_started"
+    STARTING = "starting"
+    IN_PROGRESS = "in_progress"
+    PAUSED_BY_SYSTEM = "paused_by_system"
+    SUBMITTED = "submitted"
+    AUTO_SUBMITTED = "auto_submitted"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+    INVALIDATED = "invalidated"
+
+class EvaluationStatus(StrEnum):
+    PENDING_EVALUATION = "pending_evaluation"
+    EVALUATING = "evaluating"
+    EVALUATED = "evaluated"
+    WITHHELD = "withheld"
+    PUBLISHED = "published"
+    CANCELLED = "cancelled"
+    RE_EVALUATION_PENDING = "re_evaluation_pending"
+
+class AnswerScoreStatus(StrEnum):
+    UNANSWERED = "unanswered"
+    CORRECT = "correct"
+    INCORRECT = "incorrect"
+    PARTIALLY_CORRECT = "partially_correct"
+    INVALID = "invalid"
+
+class IncidentStatus(StrEnum):
+    OPEN = "open"
+    UNDER_REVIEW = "under_review"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+
 class User(Base, PublicIdMixin, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
@@ -145,6 +185,85 @@ class Exam(Base, PublicIdMixin, TimestampMixin):
     instructions: Mapped[str | None] = mapped_column(Text)
     status: Mapped[RecordStatus] = mapped_column(Enum(RecordStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=20), default=RecordStatus.DRAFT, index=True)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+
+class ExamVersion(Base, PublicIdMixin, TimestampMixin):
+    __tablename__ = "exam_versions"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[ExamVersionStatus] = mapped_column(Enum(ExamVersionStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=20), default=ExamVersionStatus.DRAFT, index=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    available_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    available_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=1)
+    randomize_questions: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    randomize_options: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    previous_navigation_allowed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    section_navigation_locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    clear_answer_allowed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    review_marking_allowed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    full_screen_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    single_device_only: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    identity_confirmation_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    one_question_per_page: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    instructions: Mapped[str | None] = mapped_column(Text)
+    pass_percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=40, server_default="40")
+    multiple_correct_mode: Mapped[str] = mapped_column(String(30), default="exact_match", server_default="exact_match")
+    partial_scoring_formula: Mapped[dict] = mapped_column(JSON, default=lambda: {"correct_fraction": "equal", "incorrect_fraction": "equal", "minimum": "negative_marks"})
+    ranking_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    ranking_rule: Mapped[list] = mapped_column(JSON, default=lambda: ["score_desc", "incorrect_asc", "completion_time_asc", "submitted_at_asc", "shared_rank"])
+    provisional_ranking: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    publication_mode: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual")
+    scheduled_publication_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    show_score: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    show_percentage: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    show_pass_status: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    show_rank: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    show_section_performance: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    show_subject_performance: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    answer_review_allowed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    show_correct_answers: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    show_explanations: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    __table_args__ = (UniqueConstraint("exam_id", "version_number", name="uq_exam_version_number"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class ExamSection(Base, PublicIdMixin, TimestampMixin):
+    __tablename__ = "exam_sections"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    instructions: Mapped[str | None] = mapped_column(Text)
+    sequence_number: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (UniqueConstraint("exam_version_id", "sequence_number", name="uq_exam_section_sequence"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class ExamVersionQuestion(Base):
+    __tablename__ = "exam_version_questions"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="CASCADE"), index=True)
+    section_id: Mapped[int | None] = mapped_column(ForeignKey("exam_sections.id", ondelete="CASCADE"), index=True)
+    question_version_id: Mapped[int] = mapped_column(ForeignKey("question_versions.id", ondelete="RESTRICT"), index=True)
+    sequence_number: Mapped[int] = mapped_column(Integer)
+    marks: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    selection_pool: Mapped[str | None] = mapped_column(String(80), index=True)
+    selection_count: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("exam_version_id", "question_version_id", name="uq_exam_version_question"), UniqueConstraint("exam_version_id", "sequence_number", name="uq_exam_question_sequence"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class ExamAssignment(Base, PublicIdMixin, TimestampMixin):
+    __tablename__ = "exam_assignments"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="CASCADE"), index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    available_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    max_attempts: Mapped[int | None] = mapped_column(Integer)
+    extra_time_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    identity_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    assigned_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    __table_args__ = (UniqueConstraint("exam_version_id", "student_user_id", name="uq_exam_assignment_student"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
 
 class Question(Base, PublicIdMixin, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "questions"
@@ -248,6 +367,174 @@ class QuestionImportError(Base):
     row_number: Mapped[int] = mapped_column(Integer)
     row_data: Mapped[dict] = mapped_column(JSON)
     errors: Mapped[list] = mapped_column(JSON)
+
+class ExamAttempt(Base, PublicIdMixin, TimestampMixin):
+    __tablename__ = "exam_attempts"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="RESTRICT"), index=True)
+    student_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("exam_assignments.id", ondelete="RESTRICT"), index=True)
+    attempt_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[AttemptStatus] = mapped_column(Enum(AttemptStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=25), default=AttemptStatus.NOT_STARTED, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    server_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_activity_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    session_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    initial_ip_address: Mapped[str | None] = mapped_column(String(45))
+    latest_ip_address: Mapped[str | None] = mapped_column(String(45))
+    user_agent: Mapped[str | None] = mapped_column(String(500))
+    extra_time_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    current_question_id: Mapped[int | None] = mapped_column(BIGINT, index=True)
+    submission_reason: Mapped[str | None] = mapped_column(String(500))
+    receipt_number: Mapped[str | None] = mapped_column(String(80), unique=True, index=True)
+    __table_args__ = (UniqueConstraint("assignment_id", "attempt_number", name="uq_assignment_attempt_number"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class AttemptQuestion(Base, PublicIdMixin):
+    __tablename__ = "attempt_questions"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="CASCADE"), index=True)
+    section_id: Mapped[int | None] = mapped_column(ForeignKey("exam_sections.id", ondelete="SET NULL"), index=True)
+    question_version_id: Mapped[int] = mapped_column(ForeignKey("question_versions.id", ondelete="RESTRICT"), index=True)
+    sequence_number: Mapped[int] = mapped_column(Integer)
+    marks: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    visited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("attempt_id", "sequence_number", name="uq_attempt_question_sequence"), UniqueConstraint("attempt_id", "question_version_id", name="uq_attempt_question_version"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class AttemptQuestionOption(Base, PublicIdMixin):
+    __tablename__ = "attempt_question_options"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_question_id: Mapped[int] = mapped_column(ForeignKey("attempt_questions.id", ondelete="CASCADE"), index=True)
+    question_option_version_id: Mapped[str] = mapped_column(String(36), index=True)
+    displayed_sequence: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("attempt_question_id", "displayed_sequence", name="uq_attempt_option_sequence"), UniqueConstraint("attempt_question_id", "question_option_version_id", name="uq_attempt_option_version"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class AttemptAnswer(Base, TimestampMixin):
+    __tablename__ = "attempt_answers"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_question_id: Mapped[int] = mapped_column(ForeignKey("attempt_questions.id", ondelete="CASCADE"), unique=True, index=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="CASCADE"), index=True)
+    selected_option_ids: Mapped[list] = mapped_column(JSON, default=list)
+    is_marked_for_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    first_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    save_version: Mapped[int] = mapped_column(Integer, default=1)
+
+class AttemptEvent(Base):
+    __tablename__ = "attempt_events"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[str] = mapped_column(String(60), index=True)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    event_metadata: Mapped[dict | None] = mapped_column("metadata", JSON)
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    user_agent: Mapped[str | None] = mapped_column(String(500))
+
+class AttemptIdempotencyKey(Base):
+    __tablename__ = "attempt_idempotency_keys"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="CASCADE"), index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(100))
+    request_type: Mapped[str] = mapped_column(String(40))
+    response_payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("attempt_id", "request_type", "idempotency_key", name="uq_attempt_idempotency"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class AttemptEvaluation(Base, PublicIdMixin):
+    __tablename__ = "attempt_evaluations"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="RESTRICT"), index=True)
+    evaluation_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[EvaluationStatus] = mapped_column(Enum(EvaluationStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=30), default=EvaluationStatus.PENDING_EVALUATION, index=True)
+    total_questions: Mapped[int] = mapped_column(Integer, default=0)
+    answered_questions: Mapped[int] = mapped_column(Integer, default=0)
+    unanswered_questions: Mapped[int] = mapped_column(Integer, default=0)
+    correct_questions: Mapped[int] = mapped_column(Integer, default=0)
+    incorrect_questions: Mapped[int] = mapped_column(Integer, default=0)
+    partially_correct_questions: Mapped[int] = mapped_column(Integer, default=0)
+    total_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    marks_obtained: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    percentage: Mapped[Decimal] = mapped_column(Numeric(7, 2), default=0)
+    pass_status: Mapped[str] = mapped_column(String(20), default="failed", index=True)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    evaluated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    evaluation_source: Mapped[str] = mapped_column(String(30))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    checksum: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("attempt_id", "evaluation_version", name="uq_attempt_evaluation_version"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class AttemptQuestionScore(Base):
+    __tablename__ = "attempt_question_scores"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    evaluation_id: Mapped[int] = mapped_column(ForeignKey("attempt_evaluations.id", ondelete="CASCADE"), index=True)
+    attempt_question_id: Mapped[int] = mapped_column(ForeignKey("attempt_questions.id", ondelete="RESTRICT"), index=True)
+    response_snapshot: Mapped[list] = mapped_column(JSON)
+    correct_answer_snapshot: Mapped[list] = mapped_column(JSON)
+    answer_status: Mapped[AnswerScoreStatus] = mapped_column(Enum(AnswerScoreStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=25), index=True)
+    maximum_marks: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    positive_marks: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    marks_awarded: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0)
+    scoring_reason: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("evaluation_id", "attempt_question_id", name="uq_evaluation_question_score"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class ResultPublication(Base, PublicIdMixin):
+    __tablename__ = "result_publications"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="RESTRICT"), index=True)
+    publication_version: Mapped[int] = mapped_column(Integer)
+    published_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    publication_mode: Mapped[str] = mapped_column(String(20))
+    remarks: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", index=True)
+    __table_args__ = (UniqueConstraint("exam_version_id", "publication_version", name="uq_result_publication_version"), {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"})
+
+class ResultRank(Base):
+    __tablename__ = "result_ranks"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="CASCADE"), index=True)
+    evaluation_id: Mapped[int] = mapped_column(ForeignKey("attempt_evaluations.id", ondelete="CASCADE"), unique=True, index=True)
+    rank: Mapped[int] = mapped_column(Integer, index=True)
+    tie_break_snapshot: Mapped[dict] = mapped_column(JSON)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class ExamIncident(Base, PublicIdMixin):
+    __tablename__ = "exam_incidents"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id", ondelete="CASCADE"), index=True)
+    incident_type: Mapped[str] = mapped_column(String(40), index=True)
+    severity: Mapped[str] = mapped_column(String(20), index=True)
+    description: Mapped[str] = mapped_column(Text)
+    evidence_metadata: Mapped[dict | None] = mapped_column(JSON)
+    reported_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    status: Mapped[IncidentStatus] = mapped_column(Enum(IncidentStatus, values_callable=lambda items: [item.value for item in items], native_enum=False, length=20), default=IncidentStatus.OPEN, index=True)
+    resolution: Mapped[str | None] = mapped_column(Text)
+    resolved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+class ResultExportJob(Base, PublicIdMixin):
+    __tablename__ = "result_export_jobs"
+    id: Mapped[int] = mapped_column(BIGINT, primary_key=True, autoincrement=True)
+    exam_version_id: Mapped[int] = mapped_column(ForeignKey("exam_versions.id", ondelete="CASCADE"), index=True)
+    export_type: Mapped[str] = mapped_column(String(40))
+    file_format: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(20), default="completed", index=True)
+    requested_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    row_count: Mapped[int] = mapped_column(Integer, default=0)
+    checksum: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 class AuditLog(Base, PublicIdMixin):
     __tablename__ = "audit_logs"

@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1.routes import admins, audits, auth, groups, health, imports, media, profile, protected, question_imports, questions, students
+from app.api.v1.routes import admins, attempts, audits, auth, dashboards, groups, health, imports, media, monitoring, profile, protected, question_imports, questions, reports, results, students
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -14,3 +14,8 @@ api_router.include_router(profile.router)
 api_router.include_router(questions.router)
 api_router.include_router(question_imports.router)
 api_router.include_router(media.router)
+api_router.include_router(attempts.router)
+api_router.include_router(monitoring.router)
+api_router.include_router(results.router)
+api_router.include_router(reports.router)
+api_router.include_router(dashboards.router)
