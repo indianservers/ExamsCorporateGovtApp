@@ -1,0 +1,16 @@
+.env
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.venv/
+*.py[cod]
+*.egg-info/
+*.db
+.coverage
+htmlcov/
+.DS_Store
+services/api/storage/media/*
+!services/api/storage/media/.gitkeep

@@ -1,0 +1,95 @@
+name: mcq-exam-platform
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-mcq_exam}
+      MYSQL_USER: ${MYSQL_USER:-mcq_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-mcq_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_password}
+      TZ: UTC
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root_password}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    build: ./services/api
+    environment:
+      MCQ_APP_NAME: ${MCQ_APP_NAME:-MCQ Exam Platform}
+      MCQ_ENVIRONMENT: ${MCQ_ENVIRONMENT:-development}
+      MCQ_DEBUG: ${MCQ_DEBUG:-true}
+      MCQ_API_V1_PREFIX: ${MCQ_API_V1_PREFIX:-/api/v1}
+      MCQ_SECRET_KEY: ${MCQ_SECRET_KEY:-development-secret-key-change-me-123456}
+      MCQ_ACCESS_TOKEN_EXPIRE_MINUTES: ${MCQ_ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      MCQ_REFRESH_TOKEN_EXPIRE_DAYS: ${MCQ_REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      MCQ_PASSWORD_RESET_EXPIRE_MINUTES: ${MCQ_PASSWORD_RESET_EXPIRE_MINUTES:-30}
+      MCQ_MAX_LOGIN_ATTEMPTS: ${MCQ_MAX_LOGIN_ATTEMPTS:-5}
+      MCQ_ACCOUNT_LOCK_MINUTES: ${MCQ_ACCOUNT_LOCK_MINUTES:-15}
+      MCQ_LOGIN_RATE_LIMIT_ATTEMPTS: ${MCQ_LOGIN_RATE_LIMIT_ATTEMPTS:-20}
+      MCQ_LOGIN_RATE_LIMIT_WINDOW_MINUTES: ${MCQ_LOGIN_RATE_LIMIT_WINDOW_MINUTES:-15}
+      MCQ_BULK_IMPORT_MAX_BYTES: ${MCQ_BULK_IMPORT_MAX_BYTES:-5242880}
+      MCQ_FRONTEND_STUDENT_URL: ${MCQ_FRONTEND_STUDENT_URL:-http://localhost:5174}
+      MCQ_MEDIA_STORAGE_PATH: ${MCQ_MEDIA_STORAGE_PATH:-storage/media}
+      MCQ_MEDIA_MAX_BYTES: ${MCQ_MEDIA_MAX_BYTES:-5242880}
+      MCQ_MEDIA_MAX_DIMENSION: ${MCQ_MEDIA_MAX_DIMENSION:-5000}
+      MCQ_DATABASE_URL: mysql+aiomysql://${MYSQL_USER:-mcq_user}:${MYSQL_PASSWORD:-mcq_password}@mysql:3306/${MYSQL_DATABASE:-mcq_exam}?charset=utf8mb4
+      MCQ_CORS_ORIGINS: '${MCQ_CORS_ORIGINS:-["http://localhost:5173","http://localhost:5174"]}'
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./services/api:/app
+      - media_data:/app/storage/media
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: sh -c "alembic upgrade head && python -m app.database.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./apps/admin:/workspace/apps/admin
+      - ./packages:/workspace/packages
+      - /workspace/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+
+  student:
+    build:
+      context: .
+      dockerfile: apps/student/Dockerfile
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
+    ports:
+      - "5174:5174"
+    volumes:
+      - ./apps/student:/workspace/apps/student
+      - ./packages:/workspace/packages
+      - /workspace/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  media_data:

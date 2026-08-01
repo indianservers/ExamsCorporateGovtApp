@@ -1,0 +1,29 @@
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from app.api.v1.router import api_router
+from app.core.config import settings
+from app.middleware.request_id import RequestIdMiddleware
+
+app = FastAPI(title=settings.app_name, version="1.0.0", debug=settings.debug, docs_url=f"{settings.api_v1_prefix}/docs")
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(RequestIdMiddleware)
+app.include_router(api_router, prefix=settings.api_v1_prefix)
+Path(settings.media_storage_path).mkdir(parents=True, exist_ok=True)
+app.mount("/media-files", StaticFiles(directory=settings.media_storage_path), name="media-files")
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    details = [{key: value for key, value in item.items() if key not in {"input", "ctx"}} for item in exc.errors()]
+    return JSONResponse(status_code=422, content={"success": False, "message": "Validation failed", "data": None, "error": {"code": "validation_error", "details": details}, "request_id": getattr(request.state, "request_id", "unknown")})
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    return JSONResponse(status_code=exc.status_code, headers=exc.headers, content={"success": False, "message": str(exc.detail), "data": None, "error": {"code": "request_error"}, "request_id": getattr(request.state, "request_id", "unknown")})
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={"success": False, "message": "An unexpected error occurred", "data": None, "error": {"code": "internal_error"}, "request_id": getattr(request.state, "request_id", "unknown")})

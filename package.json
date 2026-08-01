@@ -1,0 +1,13 @@
+{
+  "name": "mcq-exam-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev:admin": "npm run dev -w @exam/admin",
+    "dev:student": "npm run dev -w @exam/student",
+    "build": "npm run build -w @exam/shared-ui && npm run build -w @exam/admin && npm run build -w @exam/student",
+    "typecheck": "npm run typecheck -w @exam/admin && npm run typecheck -w @exam/student"
+  }
+}
+

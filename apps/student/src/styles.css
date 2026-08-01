@@ -1,0 +1,5 @@
+@import "../../../packages/shared-ui/src/styles.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
